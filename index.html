@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tool Báo Cáo Suất Ăn Thông Minh</title>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background-color: #f0f2f5; padding: 20px; color: #333; }
+        .container { max-width: 1200px; margin: 0 auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.05); }
+        h2 { color: #2c3e50; text-align: center; margin-bottom: 20px; }
+        
+        .row { display: flex; gap: 20px; flex-wrap: wrap; }
+        .col-input { flex: 1; min-width: 300px; }
+        .col-actions { display: flex; flex-direction: column; gap: 10px; justify-content: center; }
+
+        textarea { 
+            width: 100%; height: 180px; padding: 15px; 
+            border: 2px solid #e1e4e8; border-radius: 8px; 
+            font-size: 14px; line-height: 1.5; resize: vertical; 
+            transition: border-color 0.3s;
+        }
+        textarea:focus { border-color: #3498db; outline: none; }
+
+        button { 
+            padding: 12px 20px; border: none; border-radius: 6px; 
+            cursor: pointer; font-weight: 600; font-size: 14px; 
+            transition: transform 0.1s, opacity 0.2s;
+            color: white; 
+        }
+        button:active { transform: scale(0.98); }
+        
+        .btn-add { background-color: #27ae60; }
+        .btn-add:hover { background-color: #219150; }
+        
+        .btn-excel { background-color: #2980b9; }
+        .btn-excel:hover { background-color: #2471a3; }
+        
+        .btn-reset { background-color: #e74c3c; }
+        .btn-reset:hover { background-color: #c0392b; }
+
+        /* Table Styles */
+        .table-wrapper { overflow-x: auto; margin-top: 25px; border-radius: 8px; border: 1px solid #eee; }
+        table { width: 100%; border-collapse: collapse; min-width: 600px; }
+        th, td { padding: 12px 15px; text-align: center; border-bottom: 1px solid #eee; }
+        th { background-color: #34495e; color: white; white-space: nowrap; }
+        tr:last-child td { border-bottom: none; }
+        tr:nth-child(even) { background-color: #f8f9fa; }
+        tr:hover { background-color: #f1f1f1; }
+        
+        .menu-name { text-align: left; font-weight: 600; color: #2c3e50; }
+        .total-cell { background-color: #fff3cd; color: #856404; font-weight: bold; }
+        
+        .tips { 
+            background: #e8f4fd; border-left: 4px solid #3498db; 
+            padding: 15px; margin-bottom: 20px; border-radius: 4px; font-size: 0.95em;
+        }
+        .highlight { color: #e74c3c; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>Công Cụ Tổng Hợp Suất Ăn (Bản Linh Hoạt)</h2>
+
+    <div class="tips">
+        <strong>Mẹo nhập liệu nhanh:</strong><br>
+        - Dòng nào <strong>không có số</strong> sẽ được hiểu là tên <strong>Khối</strong> (Ví dụ: <em>VPNH, Khoi Marketing, Ban du an...</em>)<br>
+        - Dòng nào <strong>có số ở cuối</strong> sẽ được hiểu là <strong>Thực đơn + Số lượng</strong> (Ví dụ: <em>TD1 8, Com ga 5, Món chay - 2...</em>)
+    </div>
+
+    <div class="row">
+        <div class="col-input">
+            <textarea id="inputText" placeholder="Dán báo cáo vào đây. Ví dụ:
+
+VPNH
+TD1 8
+TD2 4
+
+Khối KHCN
+Thực đơn 1: 5
+Thực đơn 3 - 2 suất"></textarea>
+        </div>
+        <div class="col-actions">
+            <button class="btn-add" onclick="processData()">⬇ Cập nhật vào bảng</button>
+            <button class="btn-excel" onclick="exportExcel()">⬇ Xuất Excel</button>
+            <button class="btn-reset" onclick="resetData()">↻ Xóa làm lại</button>
+        </div>
+    </div>
+
+    <div class="table-wrapper">
+        <table id="mainTable">
+            <thead></thead>
+            <tbody></tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+    let database = {}; // Cấu trúc: { "Tên Khối": { "Tên Món": Số lượng } }
+    let allDishes = new Set(); // Lưu danh sách các món ăn duy nhất
+
+    function processData() {
+        const text = document.getElementById('inputText').value;
+        const lines = text.split('\n');
+        let currentBlock = "Chưa xác định"; // Tên khối mặc định nếu dòng đầu tiên là món ăn
+
+        lines.forEach(line => {
+            line = line.trim();
+            if (!line) return; // Bỏ qua dòng trống
+
+            // LOGIC NHẬN DIỆN THÔNG MINH
+            // 1. Tìm xem trong dòng có số hay không
+            // Regex này tìm một con số nằm ở cuối câu (chấp nhận có chữ 'suất', 'pax' phía sau)
+            let match = line.match(/^(.*?)[\s:\-=]+(\d+)\s*(?:suất|suat|s|pax)?$/i);
+
+            if (match) {
+                // === ĐÂY LÀ DÒNG THỰC ĐƠN ===
+                // match[1] là tên món (phần chữ trước số)
+                // match[2] là số lượng (phần số)
+                
+                let dishName = match[1].trim();
+                let quantity = parseInt(match[2]);
+
+                // Làm sạch tên món (Bỏ dấu : hoặc - thừa ở cuối tên món nếu regex chưa bắt hết)
+                dishName = dishName.replace(/[:\-=]+$/, '').trim();
+
+                // Chuẩn hóa tên món (Viết hoa chữ cái đầu để đẹp bảng)
+                if(dishName.toLowerCase().startsWith('thực đơn')) dishName = capitalizeFirstLetter(dishName);
+                if(dishName.toLowerCase().startsWith('td')) dishName = dishName.replace(/td/i, 'Thực đơn');
+
+                if (dishName && quantity > 0) {
+                    if (!database[currentBlock]) database[currentBlock] = {};
+                    
+                    // Nếu món này đã có trong khối này rồi thì cộng dồn (trường hợp paste 2 lần)
+                    if (database[currentBlock][dishName]) {
+                        database[currentBlock][dishName] += quantity;
+                    } else {
+                        database[currentBlock][dishName] = quantity;
+                    }
+                    
+                    allDishes.add(dishName);
+                }
+
+            } else {
+                // === ĐÂY LÀ DÒNG TÊN KHỐI ===
+                // Nếu dòng không khớp pattern "Tên + Số", thì coi nó là tên Khối
+                // Loại bỏ các từ thừa như "Khối:", "Khoi", dấu hai chấm
+                
+                let blockName = line.replace(/^(Khối|Khoi|Phòng|Ban|Team)\s*[:\.]?/i, '').replace(/[:\.]+$/, '').trim();
+                
+                if (blockName.length > 0) {
+                    currentBlock = blockName;
+                    // Khởi tạo object cho khối này để đảm bảo nó hiện lên cột ngay cả khi chưa có món
+                    if (!database[currentBlock]) database[currentBlock] = {};
+                }
+            }
+        });
+
+        renderTable();
+        document.getElementById('inputText').value = ''; // Xóa ô nhập sau khi xong
+        document.getElementById('inputText').focus();
+    }
+
+    function renderTable() {
+        const thead = document.querySelector('#mainTable thead');
+        const tbody = document.querySelector('#mainTable tbody');
+        
+        // Sắp xếp danh sách món ăn (A-Z và số)
+        let sortedDishes = Array.from(allDishes).sort((a, b) => 
+            a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' })
+        );
+
+        // Lấy danh sách Khối
+        let blocks = Object.keys(database);
+
+        // --- 1. VẼ HEADER ---
+        let headerHtml = '<tr><th style="width: 200px;">Thực đơn / Khối</th>';
+        blocks.forEach(block => {
+            headerHtml += `<th>${block}</th>`;
+        });
+        headerHtml += '<th class="total-cell">Tổng cộng</th></tr>';
+        thead.innerHTML = headerHtml;
+
+        // --- 2. VẼ BODY ---
+        let bodyHtml = '';
+        sortedDishes.forEach(dish => {
+            let rowHtml = `<tr><td class="menu-name">${dish}</td>`;
+            let rowTotal = 0;
+
+            blocks.forEach(block => {
+                let qty = database[block][dish] || 0;
+                rowHtml += `<td>${qty > 0 ? qty : '-'}</td>`;
+                rowTotal += qty;
+            });
+
+            rowHtml += `<td class="total-cell">${rowTotal}</td></tr>`;
+            bodyHtml += rowHtml;
+        });
+
+        tbody.innerHTML = bodyHtml;
+    }
+
+    function resetData() {
+        if(confirm('Xóa toàn bộ dữ liệu bảng?')) {
+            database = {};
+            allDishes = new Set();
+            renderTable();
+        }
+    }
+
+    function capitalizeFirstLetter(string) {
+        return string.charAt(0).toUpperCase() + string.slice(1);
+    }
+
+    function exportExcel() {
+        let table = document.getElementById("mainTable");
+        let html = table.outerHTML.replace(/ /g, '%20');
+        
+        let downloadLink = document.createElement("a");
+        document.body.appendChild(downloadLink);
+        
+        let filename = 'bao_cao_suat_an_' + new Date().toLocaleDateString('vi-VN').replace(/\//g,'-') + '.xls';
+        
+        if (navigator.msSaveOrOpenBlob) {
+            let blob = new Blob(['\ufeff', html], { type: 'application/vnd.ms-excel' });
+            navigator.msSaveOrOpenBlob(blob, filename);
+        } else {
+            downloadLink.href = 'data:application/vnd.ms-excel,' + html;
+            downloadLink.download = filename;
+            downloadLink.click();
+        }
+    }
+</script>
+
+</body>
+</html>
